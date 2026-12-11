@@ -11,7 +11,7 @@ import json
 import shutil
 import mimetypes
 
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from esridump.errors import EsriDownloadError
 import unittest
 import httmock
@@ -95,9 +95,13 @@ class TestCacheEsriDownload (unittest.TestCase):
             qs = parse_qs(query)
             body_qs = parse_qs(request.body)
 
-            if qs.get('returnCountOnly') == ['true']:
+            if qs.get('returnIdsOnly') == ['true']:
+                local_path = join(data_dirname, 'us-al-cullman-ids-only.json')
+            elif 'outStatistics' in qs:
+                local_path = join(data_dirname, 'us-al-cullman-statistics.json')
+            elif qs.get('returnCountOnly') == ['true']:
                 local_path = join(data_dirname, 'us-al-cullman-count-only.json')
-            if request.method == 'POST' and body_qs.get('resultOffset') == ['0']:
+            if request.method == 'POST' and body_qs.get('where') == ['OBJECTID > 64745 AND OBJECTID <= 64750']:
                 local_path = join(data_dirname, 'us-al-cullman-0.json')
 
         if local_path:
@@ -175,7 +179,7 @@ class TestCacheEsriDownload (unittest.TestCase):
                     # This is the expected exception at this point
                     self.assertEqual(e.message, "Could not find object ID field name for deduplication")
 
-    def _download_with_conform(self, extra):
+    def _download_with_conform(self, extra, metadata=None, row_count=0, oid_range=None):
         conform = {"number": "num", "street": "str"}
         conform.update(extra)
         config = SourceConfig({
@@ -185,8 +189,9 @@ class TestCacheEsriDownload (unittest.TestCase):
 
         with patch.object(cache_module, 'EsriDumper') as dumper_patch:
             dumper = dumper_patch.return_value
-            dumper.get_metadata.return_value = {'fields': []}
-            dumper.get_feature_count.return_value = 0
+            dumper.get_metadata.return_value = metadata or {'fields': []}
+            dumper.get_feature_count.return_value = row_count
+            dumper._get_layer_min_max.return_value = oid_range
             dumper.__iter__.return_value = iter([])
             EsriRestDownloadTask('us-fl-palmbeach').download(['http://example.com/'], self.workdir, config)
 
@@ -201,6 +206,52 @@ class TestCacheEsriDownload (unittest.TestCase):
         """ ESRI Caching Leaves The Default Where Clause Alone Without filter """
         kwargs = self._download_with_conform({})
         self.assertEqual({}, kwargs['extra_query_args'])
+
+    OID_METADATA = {'objectIdField': 'OBJECTID', 'supportsStatistics': True, 'fields': []}
+
+    def test_download_pages_by_oid(self):
+        """ ESRI Caching Pages By OID Range When The Layer's OIDs Are Dense """
+        kwargs = self._download_with_conform({}, self.OID_METADATA, row_count=1000, oid_range=(1, 1100))
+        self.assertTrue(kwargs['paginate_oid'])
+
+    def test_download_sparse_oids_keep_default_paging(self):
+        """ ESRI Caching Keeps esridump's Default Paging When OIDs Are Sparse """
+        kwargs = self._download_with_conform({}, self.OID_METADATA, row_count=1000, oid_range=(1, 1300))
+        self.assertFalse(kwargs['paginate_oid'])
+
+    def test_download_without_oid_keeps_default_paging(self):
+        """ ESRI Caching Keeps esridump's Default Paging Without An OID Field """
+        kwargs = self._download_with_conform({}, {'supportsStatistics': True, 'fields': []},
+                                             row_count=1000, oid_range=(1, 1000))
+        self.assertFalse(kwargs['paginate_oid'])
+
+    def test_should_paginate_oid_falls_back_when_range_fails(self):
+        """ OID Range Lookup Failure Keeps esridump's Default Paging """
+        dumper = Mock()
+        dumper._get_layer_min_max.side_effect = EsriDownloadError('Server returned invalid min/max')
+        self.assertFalse(EsriRestDownloadTask.should_paginate_oid(dumper, self.OID_METADATA, 1000))
+
+    def test_should_paginate_oid_needs_count(self):
+        """ OID-Range Paging Needs A Row Count To Judge OID Density """
+        dumper = Mock()
+        dumper._get_layer_min_max.return_value = (1, 1000)
+        self.assertFalse(EsriRestDownloadTask.should_paginate_oid(dumper, self.OID_METADATA, None))
+        dumper._get_layer_min_max.assert_not_called()
+
+    def test_can_paginate_oid(self):
+        """ OID-Range Paging Needs An OID Field And Statistics Support """
+        oid_field = {'name': 'FID', 'type': 'esriFieldTypeOID'}
+        cases = (
+            ({'objectIdField': 'OBJECTID', 'supportsStatistics': True}, True),
+            ({'fields': [oid_field], 'supportsStatistics': True}, True),
+            # esridump only reads the top-level flag
+            ({'objectIdField': 'OBJECTID', 'advancedQueryCapabilities': {'supportsStatistics': True}}, False),
+            ({'objectIdField': 'OBJECTID', 'supportsStatistics': False}, False),
+            ({'objectIdField': 'OBJECTID'}, False),
+            ({'fields': [{'name': 'ID', 'type': 'esriFieldTypeInteger'}], 'supportsStatistics': True}, False),
+        )
+        for metadata, expected in cases:
+            self.assertEqual(expected, EsriRestDownloadTask.can_paginate_oid(metadata), metadata)
 
     def test_field_names_to_request(self):
         '''

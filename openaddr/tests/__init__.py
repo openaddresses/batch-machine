@@ -174,7 +174,11 @@ class TestOA (unittest.TestCase):
             qs = parse_qs(query)
             body_data = parse_qs(request.body) if request.body else {}
 
-            if qs.get('returnCountOnly') == ['true']:
+            if qs.get('returnIdsOnly') == ['true']:
+                local_path = join(data_dirname, 'us-pa-lancaster-ids-only.json')
+            elif 'outStatistics' in qs:
+                local_path = join(data_dirname, 'us-pa-lancaster-statistics.json')
+            elif qs.get('returnCountOnly') == ['true']:
                 local_path = join(data_dirname, 'us-pa-lancaster-count-only.json')
             elif body_data.get('outSR') == ['4326']:
                 local_path = join(data_dirname, 'us-pa-lancaster-0.json')
@@ -197,7 +201,11 @@ class TestOA (unittest.TestCase):
             qs = parse_qs(query)
             body_data = parse_qs(request.body) if request.body else {}
 
-            if qs.get('returnCountOnly') == ['true']:
+            if qs.get('returnIdsOnly') == ['true']:
+                local_path = join(data_dirname, 'us-nm-washington-ids-only.json')
+            elif 'outStatistics' in qs:
+                local_path = join(data_dirname, 'us-nm-washington-statistics.json')
+            elif qs.get('returnCountOnly') == ['true']:
                 local_path = join(data_dirname, 'us-nm-washington-count-only.json')
             elif body_data.get('outSR') == ['4326']:
                 local_path = join(data_dirname, 'us-nm-washington-0.json')
@@ -214,7 +222,11 @@ class TestOA (unittest.TestCase):
             qs = parse_qs(query)
             body_data = parse_qs(request.body) if request.body else {}
 
-            if qs.get('returnCountOnly') == ['true']:
+            if qs.get('returnIdsOnly') == ['true']:
+                local_path = join(data_dirname, 'us-tx-waco-ids-only.json')
+            elif 'outStatistics' in qs:
+                local_path = join(data_dirname, 'us-tx-waco-statistics.json')
+            elif qs.get('returnCountOnly') == ['true']:
                 local_path = join(data_dirname, 'us-tx-waco-count-only.json')
             elif body_data.get('outSR') == ['4326']:
                 local_path = join(data_dirname, 'us-tx-waco-0.json')
