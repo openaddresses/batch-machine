@@ -11,7 +11,7 @@ import json
 import shutil
 import mimetypes
 
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 from esridump.errors import EsriDownloadError
 import unittest
 import httmock
@@ -179,7 +179,7 @@ class TestCacheEsriDownload (unittest.TestCase):
                     # This is the expected exception at this point
                     self.assertEqual(e.message, "Could not find object ID field name for deduplication")
 
-    def _download_with_conform(self, extra, metadata=None, row_count=0, oid_range=None):
+    def _download_with_conform(self, extra, metadata=None, row_count=0):
         conform = {"number": "num", "street": "str"}
         conform.update(extra)
         config = SourceConfig({
@@ -191,7 +191,6 @@ class TestCacheEsriDownload (unittest.TestCase):
             dumper = dumper_patch.return_value
             dumper.get_metadata.return_value = metadata or {'fields': []}
             dumper.get_feature_count.return_value = row_count
-            dumper._get_layer_min_max.return_value = oid_range
             dumper.__iter__.return_value = iter([])
             EsriRestDownloadTask('us-fl-palmbeach').download(['http://example.com/'], self.workdir, config)
 
@@ -207,51 +206,11 @@ class TestCacheEsriDownload (unittest.TestCase):
         kwargs = self._download_with_conform({})
         self.assertEqual({}, kwargs['extra_query_args'])
 
-    OID_METADATA = {'objectIdField': 'OBJECTID', 'supportsStatistics': True, 'fields': []}
-
-    def test_download_pages_by_oid(self):
-        """ ESRI Caching Pages By OID Range When The Layer's OIDs Are Dense """
-        kwargs = self._download_with_conform({}, self.OID_METADATA, row_count=1000, oid_range=(1, 1100))
-        self.assertTrue(kwargs['paginate_oid'])
-
-    def test_download_sparse_oids_keep_default_paging(self):
-        """ ESRI Caching Keeps esridump's Default Paging When OIDs Are Sparse """
-        kwargs = self._download_with_conform({}, self.OID_METADATA, row_count=1000, oid_range=(1, 1300))
-        self.assertFalse(kwargs['paginate_oid'])
-
-    def test_download_without_oid_keeps_default_paging(self):
-        """ ESRI Caching Keeps esridump's Default Paging Without An OID Field """
-        kwargs = self._download_with_conform({}, {'supportsStatistics': True, 'fields': []},
-                                             row_count=1000, oid_range=(1, 1000))
-        self.assertFalse(kwargs['paginate_oid'])
-
-    def test_should_paginate_oid_falls_back_when_range_fails(self):
-        """ OID Range Lookup Failure Keeps esridump's Default Paging """
-        dumper = Mock()
-        dumper._get_layer_min_max.side_effect = EsriDownloadError('Server returned invalid min/max')
-        self.assertFalse(EsriRestDownloadTask.should_paginate_oid(dumper, self.OID_METADATA, 1000))
-
-    def test_should_paginate_oid_needs_count(self):
-        """ OID-Range Paging Needs A Row Count To Judge OID Density """
-        dumper = Mock()
-        dumper._get_layer_min_max.return_value = (1, 1000)
-        self.assertFalse(EsriRestDownloadTask.should_paginate_oid(dumper, self.OID_METADATA, None))
-        dumper._get_layer_min_max.assert_not_called()
-
-    def test_can_paginate_oid(self):
-        """ OID-Range Paging Needs An OID Field And Statistics Support """
-        oid_field = {'name': 'FID', 'type': 'esriFieldTypeOID'}
-        cases = (
-            ({'objectIdField': 'OBJECTID', 'supportsStatistics': True}, True),
-            ({'fields': [oid_field], 'supportsStatistics': True}, True),
-            # esridump only reads the top-level flag
-            ({'objectIdField': 'OBJECTID', 'advancedQueryCapabilities': {'supportsStatistics': True}}, False),
-            ({'objectIdField': 'OBJECTID', 'supportsStatistics': False}, False),
-            ({'objectIdField': 'OBJECTID'}, False),
-            ({'fields': [{'name': 'ID', 'type': 'esriFieldTypeInteger'}], 'supportsStatistics': True}, False),
-        )
-        for metadata, expected in cases:
-            self.assertEqual(expected, EsriRestDownloadTask.can_paginate_oid(metadata), metadata)
+    def test_download_leaves_paging_to_esridump(self):
+        """ ESRI Caching Lets esridump Choose How To Page """
+        kwargs = self._download_with_conform({}, {'objectIdField': 'OBJECTID', 'supportsStatistics': True, 'fields': []},
+                                             row_count=1000)
+        self.assertNotIn('paginate_oid', kwargs)
 
     def test_field_names_to_request(self):
         '''

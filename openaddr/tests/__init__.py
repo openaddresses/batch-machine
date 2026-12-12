@@ -1085,9 +1085,11 @@ class TestOA (unittest.TestCase):
 
         with open(output_path, encoding='utf8') as input:
             rows = list(map(json.loads, list(input)))
+            self.assertEqual(8, len(rows))
+            self.assertNotIn(u'258', [row['properties']['number'] for row in rows])
             self.assertEqual(rows[0]['properties']['id'], u'')
             self.assertEqual(rows[0]['properties']['number'], u'434')
-            self.assertEqual(rows[0]['properties']['hash'], u'8a72112f6b1404d8')
+            self.assertEqual(rows[0]['properties']['hash'], u'a0127261b0619522')
             self.assertEqual(rows[0]['properties']['city'], u'MONROE')
             self.assertEqual(rows[0]['geometry']['coordinates'], [-74.1926686, 41.3187728])
             self.assertEqual(rows[0]['properties']['street'], u'')
