@@ -1,3 +1,7 @@
+2026-12-11 v11.2.0
+- Upgrade esridump 1.13.0 to 1.14.0, which now decides when to page by OID range; require Python 3.11
+- Skip ESRI features with NaN coordinates instead of caching them without geometry
+
 2026-11-11 v11.1.0
 - Switch to OID range instead of Offset for default ESRI dump strategy
 
