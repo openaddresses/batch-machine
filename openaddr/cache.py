@@ -383,47 +383,6 @@ class EsriRestDownloadTask(DownloadTask):
         else:
             return None
 
-    # OID-range paging makes (max OID - min OID + 1) / page size requests, so on a layer
-    # with sparse OIDs it can make far more requests than resultOffset paging does.
-    OID_DENSITY_LIMIT = 1.25
-
-    @classmethod
-    def can_paginate_oid(cls, metadata):
-        ''' True if esridump can page this layer by OID range.
-
-            That needs an OID field and a top-level supportsStatistics flag, which is what
-            esridump 1.13.0 checks before querying the min/max OID. Without them its OID
-            mode raises or enumerates every OID, so leave those layers on the default method.
-        '''
-        has_oid = bool(metadata.get('objectIdField')) or any(
-            f.get('type') == 'esriFieldTypeOID' for f in metadata.get('fields') or [])
-        return has_oid and bool(metadata.get('supportsStatistics'))
-
-    @classmethod
-    def should_paginate_oid(cls, dumper, metadata, row_count):
-        ''' True if this layer should be paged by OID range instead of esridump's default.
-
-            resultOffset queries get slower the deeper the offset, while OID-range queries
-            cost the same at any depth. Only switch when the OIDs are dense enough that
-            OID ranges don't add many requests.
-        '''
-        if not row_count or not cls.can_paginate_oid(metadata):
-            return False
-
-        try:
-            oid_min, oid_max = dumper._get_layer_min_max(dumper._find_oid_field_name(metadata))
-        except Exception as e:
-            _L.info("Could not get the OID range (%s), keeping default paging", e)
-            return False
-
-        oid_span = oid_max - oid_min + 1
-        if oid_span > cls.OID_DENSITY_LIMIT * row_count:
-            _L.info("OIDs too sparse for OID-range paging (span %s for %s rows), keeping default paging",
-                    oid_span, row_count)
-            return False
-
-        return True
-
     def download(self, source_urls, workdir, source_config):
         output_files = []
         download_path = os.path.join(workdir, 'esri')
@@ -447,10 +406,9 @@ class EsriRestDownloadTask(DownloadTask):
                 extra_query_args['where'] = conform['filter']
                 _L.info("Using custom ESRI where clause: %s", conform['filter'])
 
-            dumper_args = dict(parent_logger=_L, timeout=300, extra_headers=self.headers,
-                               extra_query_args=extra_query_args)
-            probe = EsriDumper(source_url, **dumper_args)
-            metadata = probe.get_metadata()
+            downloader = EsriDumper(source_url, parent_logger=_L, timeout=300, extra_headers=self.headers,
+                                    extra_query_args=extra_query_args)
+            metadata = downloader.get_metadata()
 
             if query_fields is None:
                 field_names = [f['name'] for f in metadata['fields']]
@@ -463,15 +421,10 @@ class EsriRestDownloadTask(DownloadTask):
             # Get the count of rows in the layer
             row_count = None
             try:
-                row_count = probe.get_feature_count()
+                row_count = downloader.get_feature_count()
                 _L.info("Source has {} rows".format(row_count))
             except EsriDownloadError:
                 _L.info("Source doesn't support count")
-
-            paginate_oid = EsriRestDownloadTask.should_paginate_oid(probe, metadata, row_count)
-            if paginate_oid:
-                _L.info("Paging by OID range")
-            downloader = EsriDumper(source_url, paginate_oid=paginate_oid, **dumper_args)
 
             with open(file_path, 'w', encoding='utf-8') as f:
                 writer = csv.DictWriter(f, fieldnames=field_names)

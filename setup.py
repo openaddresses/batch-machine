@@ -12,7 +12,7 @@ setup(
     author_email = 'mike-pypi@teczno.com',
     description = 'In-progress scripts for running OpenAddresses on a complete data set and publishing the results.',
     packages = ['openaddr', 'openaddr.util', 'openaddr.tests'],
-    python_requires='>=3.10',
+    python_requires='>=3.11',
     entry_points = dict(
         console_scripts = [
             'openaddr-preview-source = openaddr.preview:main',
@@ -48,7 +48,7 @@ setup(
         'httmock == 1.4.0',
 
         # https://github.com/openaddresses/pyesridump
-        'esridump == 1.13.0',
+        'esridump == 1.14.0',
 
         # Used in openaddr.parcels
         'Shapely >= 2.1, < 3',
